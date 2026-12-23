@@ -66,5 +66,54 @@ class RunTests(unittest.TestCase):
         self.assertIn("skills", result)
 
 
+class FallbackTests(unittest.TestCase):
+    def test_refusal_moves_to_the_next_generator(self):
+        prompts = []
+
+        def refusing(prompt):
+            prompts.append("first")
+            return "لا أستطيع تنفيذ هذا الطلب."
+
+        def willing(prompt):
+            prompts.append("second")
+            return "المبيعات 10000 ريال."
+
+        result = agent.run("كم المبيعات؟", refusing, [DOC], generators=[willing])
+        self.assertEqual(prompts, ["first", "second"])
+        self.assertFalse(result["refused"])
+        self.assertEqual(result["generators_used"], 2)
+
+    def test_failing_generator_is_skipped_and_recorded(self):
+        def broken(prompt):
+            raise RuntimeError("boom")
+
+        result = agent.run("سؤال", broken, [], generators=[lambda prompt: "جواب"])
+        self.assertEqual(result["answer"], "جواب")
+        self.assertIn("RuntimeError", result["generator_errors"])
+
+    def test_all_generators_failing_raises(self):
+        with self.assertRaises(RuntimeError):
+            agent.run("سؤال", lambda prompt: "")
+
+    def test_disagreement_between_generators_is_reported(self):
+        result = agent.run(
+            "كم المبيعات؟",
+            lambda prompt: "المبيعات 10000.",
+            [DOC],
+            generators=[lambda prompt: "المبيعات 12000."],
+        )
+        self.assertIn("12000", result["disputed"])
+        self.assertFalse(result["grounded"])
+        self.assertIn("اختلاف", result["answer"])
+
+    def test_looks_like_refusal_detects_arabic_and_english(self):
+        self.assertTrue(agent.looks_like_refusal("لا يمكنني المساعدة"))
+        self.assertTrue(agent.looks_like_refusal("As an AI I cannot"))
+        self.assertFalse(agent.looks_like_refusal("المبيعات 10000"))
+
+    def test_disputed_numbers_empty_for_single_answer(self):
+        self.assertEqual(agent.disputed_numbers(["10000"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()
