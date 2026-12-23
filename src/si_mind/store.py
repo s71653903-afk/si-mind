@@ -73,6 +73,12 @@ def init_db(path: Path | str) -> None:
             "CREATE INDEX IF NOT EXISTS idx_feedback_conversation "
             "ON feedback(conversation_id, message_id)"
         )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS audit ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, "
+            "decision TEXT NOT NULL, risk TEXT, reason TEXT, "
+            "created_at DATETIME DEFAULT CURRENT_TIMESTAMP)"
+        )
         try:
             db.execute(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5("
@@ -369,3 +375,39 @@ def export_training_jsonl(
                 pending_user = None
     Path(destination).write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     return len(lines)
+
+
+def record_audit(
+    path: Path | str,
+    action: str,
+    decision: str,
+    risk: str | None = None,
+    reason: str | None = None,
+) -> int:
+    """Append one autonomy decision. Never raises on unknown action text."""
+    with connect(path) as db:
+        cursor = db.execute(
+            "INSERT INTO audit(action, decision, risk, reason) VALUES (?, ?, ?, ?)",
+            (str(action)[:120], str(decision)[:20], risk, (reason or None)),
+        )
+        return int(cursor.lastrowid)
+
+
+def list_audit(path: Path | str, limit: int = 50) -> list[dict]:
+    with connect(path) as db:
+        rows = db.execute(
+            "SELECT id, action, decision, risk, reason, created_at "
+            "FROM audit ORDER BY id DESC LIMIT ?",
+            (max(1, min(int(limit), 500)),),
+        ).fetchall()
+    return [
+        {
+            "id": row[0],
+            "action": row[1],
+            "decision": row[2],
+            "risk": row[3],
+            "reason": row[4],
+            "created_at": row[5],
+        }
+        for row in rows
+    ]

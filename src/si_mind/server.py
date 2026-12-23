@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import providers, skills, store
+from . import agent, autonomy, grounding, providers, skills, store
 from .config import Settings
 from .router import route_provider
 
@@ -297,6 +297,52 @@ class ApiHandler(BaseHTTPRequestHandler):
                 return self._error(400, str(exc))
             return self._send(200, {"ok": result.ok, "output": result.output, "data": result.data})
 
+        if path == "/api/autonomy/check":
+            name = data.get("name")
+            if not isinstance(name, str) or not name.strip():
+                return self._error(400, "name مطلوب")
+            risk = data.get("risk", "low")
+            if risk not in ("low", "medium", "high"):
+                return self._error(400, "risk يجب أن يكون low أو medium أو high")
+            for field_name in ("reversible", "external"):
+                if not isinstance(data.get(field_name, False), bool):
+                    return self._error(400, f"{field_name} يجب أن يكون منطقيًا")
+            action = autonomy.Action(
+                name=name.strip()[:120],
+                risk=risk,
+                reversible=data.get("reversible", True),
+                external=data.get("external", False),
+            )
+            decision = autonomy.decide(action, settings.autonomy_mode)
+            store.record_audit(
+                settings.database_path,
+                action.name,
+                decision.decision,
+                action.risk,
+                decision.reason,
+            )
+            return self._send(
+                200,
+                {
+                    "mode": settings.autonomy_mode,
+                    "decision": decision.decision,
+                    "allowed": decision.allowed,
+                    "reason": decision.reason,
+                },
+            )
+
+        if path == "/api/agent/plan":
+            message = data.get("message")
+            if not isinstance(message, str) or not message.strip():
+                return self._error(400, "message مطلوب")
+            message = message.strip()
+            if len(message) > 16000:
+                return self._error(413, "الرسالة تتجاوز 16000 حرفًا")
+            if not self._guard_rate():
+                return
+            sources = store.search_knowledge(settings.database_path, message)
+            return self._send(200, agent.plan(message, sources))
+
         if path == "/api/chat":
             return self._handle_chat(data)
         return self._error(404, "المسار غير موجود")
@@ -359,6 +405,9 @@ class ApiHandler(BaseHTTPRequestHandler):
                 "knowledge_sources": [
                     {"id": source["id"], "title": source["title"]} for source in sources
                 ],
+                "grounding": grounding.check(
+                    result["response"], [source["content"] for source in sources] + [message]
+                ).as_dict(),
             },
         )
 

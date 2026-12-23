@@ -221,6 +221,66 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 404)
 
 
+class AgentSurfaceTests(unittest.TestCase):
+    def setUp(self):
+        self.harness = ServerHarness()
+        store.add_knowledge(
+            self.harness.db, "تقرير المبيعات", "بلغت المبيعات 10000 ريال في ديسمبر."
+        )
+
+    def tearDown(self):
+        self.harness.close()
+
+    def test_plan_requires_token(self):
+        status, _, _ = self.harness.request(
+            "POST", "/api/agent/plan", {"message": "المبيعات"}, auth=False
+        )
+        self.assertEqual(status, 401)
+
+    def test_plan_returns_steps_without_document_bodies(self):
+        status, raw, _ = self.harness.request(
+            "POST", "/api/agent/plan", {"message": "كم المبيعات؟"}
+        )
+        self.assertEqual(status, 200, raw)
+        payload = json.loads(raw)
+        self.assertTrue(payload["steps"])
+        self.assertIn("تقرير المبيعات", str(payload["documents"]))
+        self.assertNotIn("10000", raw.decode("utf-8"))
+
+    def test_plan_rejects_empty_message(self):
+        status, _, _ = self.harness.request("POST", "/api/agent/plan", {"message": " "})
+        self.assertEqual(status, 400)
+
+    def test_chat_reports_grounding(self):
+        conversation = self.harness.new_conversation()
+        status, raw, _ = self.harness.request(
+            "POST", "/api/chat", {"conversation_id": conversation, "message": "مرحبا"}
+        )
+        self.assertEqual(status, 200, raw)
+        self.assertIn("grounding", json.loads(raw))
+
+    def test_autonomy_blocks_payment_and_writes_audit(self):
+        status, raw, _ = self.harness.request(
+            "POST",
+            "/api/autonomy/check",
+            {"name": "payment", "risk": "high", "reversible": False, "external": True},
+        )
+        self.assertEqual(status, 200, raw)
+        payload = json.loads(raw)
+        self.assertEqual(payload["decision"], "block")
+        self.assertFalse(payload["allowed"])
+        self.assertEqual(payload["mode"], "guarded")
+        audits = store.list_audit(self.harness.db)
+        self.assertEqual(audits[0]["action"], "payment")
+        self.assertEqual(audits[0]["decision"], "block")
+
+    def test_autonomy_rejects_bad_risk(self):
+        status, _, _ = self.harness.request(
+            "POST", "/api/autonomy/check", {"name": "read_file", "risk": "extreme"}
+        )
+        self.assertEqual(status, 400)
+
+
 class RateLimitTests(unittest.TestCase):
     def setUp(self):
         self.harness = ServerHarness(rate_limit=2)

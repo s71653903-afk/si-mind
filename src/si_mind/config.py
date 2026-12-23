@@ -62,6 +62,7 @@ class Settings:
     knowledge_max_documents: int = 200
     knowledge_max_chars: int = 40000
     allowed_hosts: tuple[str, ...] = ()
+    autonomy_mode: str = "guarded"
     version: str = __version__
 
     @classmethod
@@ -86,6 +87,8 @@ class Settings:
             knowledge_max_documents=_as_int(source, "SI_KNOWLEDGE_MAX_DOCUMENTS", defaults.knowledge_max_documents),
             knowledge_max_chars=_as_int(source, "SI_KNOWLEDGE_MAX_CHARS", defaults.knowledge_max_chars),
             allowed_hosts=allowed,
+            autonomy_mode=source.get("SI_AUTONOMY", defaults.autonomy_mode).strip().lower()
+            or defaults.autonomy_mode,
         )
 
     def host_is_loopback(self) -> bool:
@@ -110,6 +113,8 @@ class Settings:
             errors.append(
                 "SI_API_TOKEN is required when HOST is not a loopback address"
             )
+        if self.autonomy_mode not in ("guarded", "unrestricted"):
+            errors.append("SI_AUTONOMY must be guarded or unrestricted")
         if self.api_token and len(self.api_token) < 16:
             errors.append("SI_API_TOKEN must be at least 16 characters")
         return errors
