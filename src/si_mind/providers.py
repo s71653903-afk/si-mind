@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from urllib.error import HTTPError, URLError
@@ -25,6 +26,7 @@ SYSTEM_PROMPT = (
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 GITHUB_MODELS_URL = "https://models.github.ai/inference/chat/completions"
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 
 
 class ProviderError(RuntimeError):
@@ -52,35 +54,81 @@ def _timeout(explicit: int | None) -> int:
         return 45
 
 
-def _post_json(url: str, headers: dict[str, str], payload: dict, timeout: int | None, provider: str) -> dict:
+def _attempts() -> int:
+    try:
+        return max(1, int(os.getenv("PROVIDER_ATTEMPTS", "3")))
+    except ValueError:
+        return 3
+
+
+def _backoff(attempt: int) -> float:
+    return min(0.5 * (2 ** (attempt - 1)), 4.0)
+
+
+def _post_json(
+    url: str,
+    headers: dict[str, str],
+    payload: dict,
+    timeout: int | None,
+    provider: str,
+    opener=None,
+    sleeper=None,
+    attempts: int | None = None,
+) -> dict:
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json", **headers},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(request, timeout=_timeout(timeout)) as response:
-            raw = response.read()
-    except HTTPError as exc:
-        body = exc.read(512).decode("utf-8", "replace")
-        raise ProviderError(
-            f"المزوّد {provider} رفض الطلب",
-            provider=provider,
-            detail=f"HTTP {exc.code}: {body}",
-        ) from exc
-    except URLError as exc:
+    open_call = opener or urllib.request.urlopen
+    wait = sleeper or time.sleep
+    total = _attempts() if attempts is None else max(1, int(attempts))
+    raw: bytes | None = None
+
+    for attempt in range(1, total + 1):
+        try:
+            with open_call(request, timeout=_timeout(timeout)) as response:
+                raw = response.read()
+            break
+        except HTTPError as exc:
+            try:
+                body = exc.read(512).decode("utf-8", "replace")
+            except Exception:  # noqa: BLE001 - a body we cannot read is still a failure
+                body = ""
+            if exc.code in RETRYABLE_STATUS and attempt < total:
+                wait(_backoff(attempt))
+                continue
+            raise ProviderError(
+                f"المزوّد {provider} رفض الطلب",
+                provider=provider,
+                detail=f"HTTP {exc.code}: {body}",
+            ) from exc
+        except URLError as exc:
+            if attempt < total:
+                wait(_backoff(attempt))
+                continue
+            raise ProviderError(
+                f"تعذّر الوصول إلى المزوّد {provider}",
+                provider=provider,
+                detail=f"URLError: {exc.reason}",
+            ) from exc
+        except TimeoutError as exc:
+            if attempt < total:
+                wait(_backoff(attempt))
+                continue
+            raise ProviderError(
+                f"انتهت مهلة المزوّد {provider}",
+                provider=provider,
+                detail="timed out",
+            ) from exc
+
+    if raw is None:
         raise ProviderError(
             f"تعذّر الوصول إلى المزوّد {provider}",
             provider=provider,
-            detail=f"URLError: {exc.reason}",
-        ) from exc
-    except TimeoutError as exc:
-        raise ProviderError(
-            f"انتهت مهلة المزوّد {provider}",
-            provider=provider,
-            detail="timed out",
-        ) from exc
+            detail="no response after retries",
+        )
     try:
         parsed = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:

@@ -77,21 +77,28 @@ def looks_like_refusal(answer: str) -> bool:
 
 
 def disputed_numbers(answers: Sequence[str]) -> list[str]:
-    """Numbers that do not appear in every answer, in first-seen order."""
+    """Numbers missing from at least one answer, compared by their digit value.
+
+    Digit shape is normalised, so ``10000`` and ``١٠٠٠٠`` are the same value and
+    do not count as a disagreement.
+    """
     texts = [answer for answer in answers if isinstance(answer, str) and answer.strip()]
     if len(texts) < 2:
         return []
-    seen: list[str] = []
+    order: list[str] = []
+    display: dict[str, str] = {}
     for answer in texts:
         for token in grounding.numbers(answer):
-            if token not in seen:
-                seen.append(token)
-    disputed = [
-        token
-        for token in seen
-        if not all(token in grounding.numbers(answer) for answer in texts)
+            value = grounding.digits(token)
+            if not value:
+                continue
+            if value not in display:
+                display[value] = token
+                order.append(value)
+    per_answer = [
+        {grounding.digits(token) for token in grounding.numbers(answer)} for answer in texts
     ]
-    return disputed
+    return [display[value] for value in order if not all(value in seen for seen in per_answer)]
 
 
 def build_prompt(message: str, evidence: Sequence[tuple[str, str]]) -> str:

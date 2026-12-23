@@ -25,6 +25,10 @@ jobs:
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
+      - name: End-to-end smoke
+        env:
+          PYTHONPATH: src
+        run: python scripts/smoke.py
       - name: Secret scan
         env:
           PYTHONPATH: src

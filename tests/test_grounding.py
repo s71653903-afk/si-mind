@@ -29,6 +29,14 @@ class CheckTests(unittest.TestCase):
         self.assertIn("1", note)
         self.assertIn("22", note)
 
+    def test_arabic_indic_digits_match_ascii(self):
+        report = grounding.check("المبلغ ١٠٠٠٠ ريال", ["المبلغ 10000 ريال"])
+        self.assertTrue(report.grounded)
+
+    def test_persian_digits_match_ascii(self):
+        report = grounding.check("المبلغ ۱۰۰۰۰", ["المبلغ 10000"])
+        self.assertTrue(report.grounded)
+
     def test_as_dict_shape(self):
         payload = grounding.check("42", ["42"]).as_dict()
         self.assertEqual(payload["grounded"], True)

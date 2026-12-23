@@ -114,6 +114,9 @@ class FallbackTests(unittest.TestCase):
     def test_disputed_numbers_empty_for_single_answer(self):
         self.assertEqual(agent.disputed_numbers(["10000"]), [])
 
+    def test_same_value_in_different_digit_shapes_is_not_disputed(self):
+        self.assertEqual(agent.disputed_numbers(["10000", "١٠٠٠٠"]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

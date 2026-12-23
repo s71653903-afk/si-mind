@@ -1,8 +1,9 @@
 """Build train/validation splits from rated conversations.
 
 This prepares data. It does not train anything, and nothing here contacts a
-provider: the output is plain chat-format JSONL that an external fine-tuning
-job can consume.
+provider. Two guards keep the split honest: identical records are written once,
+and every exchange that shares a user prompt lands in the same split, so the same
+question cannot be memorised in training and scored in validation.
 """
 
 from __future__ import annotations
@@ -13,6 +14,22 @@ import json
 from pathlib import Path
 
 from .. import store
+
+
+def _prompt_key(line: str) -> str:
+    try:
+        record = json.loads(line)
+    except json.JSONDecodeError:
+        return line
+    messages = record.get("messages") if isinstance(record, dict) else None
+    for message in messages or ():
+        if isinstance(message, dict) and message.get("role") == "user":
+            return " ".join(str(message.get("content", "")).split()).casefold()
+    return line
+
+
+def _bucket(key: str) -> int:
+    return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:2], 16) % 100
 
 
 def build(
@@ -28,15 +45,26 @@ def build(
     store.export_training_jsonl(
         database, scratch, min_rating=min_rating, system_prompt=system_prompt
     )
-    lines = [line for line in scratch.read_text(encoding="utf-8").splitlines() if line.strip()]
+    raw_lines = [line for line in scratch.read_text(encoding="utf-8").splitlines() if line.strip()]
     scratch.unlink()
 
+    lines: list[str] = []
+    seen: set[str] = set()
+    for line in raw_lines:
+        if line in seen:
+            continue
+        seen.add(line)
+        lines.append(line)
+
     percent = max(0, min(int(val_percent), 100))
+    groups: dict[str, list[str]] = {}
+    for line in lines:
+        groups.setdefault(_prompt_key(line), []).append(line)
+
     train: list[str] = []
     validation: list[str] = []
-    for line in lines:
-        bucket = int(hashlib.sha256(line.encode("utf-8")).hexdigest()[:2], 16) % 100
-        (validation if bucket < percent else train).append(line)
+    for key, members in groups.items():
+        (validation if _bucket(key) < percent else train).extend(members)
 
     (target / "train.jsonl").write_text(
         "\n".join(train) + ("\n" if train else ""), encoding="utf-8"
@@ -48,6 +76,8 @@ def build(
         "total": len(lines),
         "train": len(train),
         "val": len(validation),
+        "groups": len(groups),
+        "duplicates_removed": len(raw_lines) - len(lines),
         "min_rating": min_rating,
         "val_percent": percent,
     }

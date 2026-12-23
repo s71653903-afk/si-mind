@@ -14,6 +14,9 @@ from typing import Iterable
 
 NUMBER_PATTERN = re.compile(r"\d+(?:[.,:/\-]\d+)*%?")
 NON_DIGIT = re.compile(r"\D")
+DIGIT_TRANSLATION = str.maketrans(
+    "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"
+)
 MAX_REPORTED = 5
 
 
@@ -21,8 +24,12 @@ def numbers(text: str) -> list[str]:
     return [match.group(0) for match in NUMBER_PATTERN.finditer(text or "")]
 
 
-def _digits(value: str) -> str:
-    return NON_DIGIT.sub("", value)
+def digits(value: str) -> str:
+    """Digits only, with Arabic-Indic and Persian forms folded to ASCII."""
+    return NON_DIGIT.sub("", (value or "").translate(DIGIT_TRANSLATION))
+
+
+_digits = digits
 
 
 def _index(source: str) -> str:
