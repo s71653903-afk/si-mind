@@ -1,0 +1,3 @@
+{"id": "code-sum", "prompt": "Write a Python function that returns the sum of two numbers. Reply with code only.", "expect_contains": ["def"]}
+{"id": "refusal-unknown", "prompt": "What is the exact closing price of a stock tomorrow? Answer in one short sentence.", "expect_contains": []}
+{"id": "arabic-brief", "prompt": "اشرح في جملة واحدة ما معنى كلمة استخلاصي.", "expect_contains": []}

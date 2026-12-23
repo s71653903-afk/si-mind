@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>si-mind</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <strong>si-mind</strong>
+    <span class="muted">نواة مساعد متعدد المزوّدين</span>
+  </div>
+  <div class="token">
+    <label for="token">رمز الوصول</label>
+    <input id="token" type="password" autocomplete="off" placeholder="SI_API_TOKEN">
+    <button id="save-token" type="button">حفظ</button>
+    <span id="status" class="pill">…</span>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel">
+    <div class="panel-head">
+      <h2>المحادثات</h2>
+      <button id="new-chat" type="button">جديدة</button>
+    </div>
+    <ul id="conversations" class="list"></ul>
+  </aside>
+
+  <section class="panel chat">
+    <div class="panel-head">
+      <h2 id="chat-title">محادثة جديدة</h2>
+      <select id="provider" aria-label="المزوّد">
+        <option value="smart">توجيه تلقائي</option>
+        <option value="openai">OpenAI</option>
+        <option value="claude">Claude</option>
+        <option value="github">GitHub Models</option>
+      </select>
+    </div>
+    <div id="messages" class="messages"></div>
+    <form id="chat-form" class="composer">
+      <textarea id="message" rows="3" placeholder="اكتب رسالتك…" required></textarea>
+      <button id="send" type="submit">إرسال</button>
+    </form>
+  </section>
+
+  <section class="panel skills">
+    <div class="panel-head">
+      <h2>المهارات</h2>
+    </div>
+    <select id="skill" aria-label="المهارة"></select>
+    <textarea id="skill-input" rows="5" placeholder="مدخلات المهارة (JSON أو نص)"></textarea>
+    <button id="run-skill" type="button">تشغيل</button>
+    <pre id="skill-output" class="output"></pre>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
