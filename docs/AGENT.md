@@ -72,3 +72,12 @@ PYTHONPATH=src python3 -m si_mind.runner "echo hi" --mode unrestricted
 ```
 
 `runner.run_command` يشغّل الأمر عبر shell، ويعيد `status` و`exit_code` و`stdout` و`stderr` والزمن، ويقصّ الخرج عند الحد. في `guarded` يرفض أنماطًا مكتوبة في `GUARDED_DENY` قبل التشغيل؛ في `unrestricted` لا يرفض شيئًا. القائمة ليست عزلة: لا ترى عبر السكربتات ولا الأسماء المستعارة، والأمر يبقى خطرًا بحسب ما يفعله.
+
+
+## عبر HTTP
+
+- `POST /api/agent/exec` يقبل `command` و`timeout` (0..60) و`dry_run`. في الوضع المحروس يعيد 403 عند نمط ممنوع، ويُسجّل القرار في `audit` في الحالتين. رمز الخروج غير الصفري يعود 200 مع `exit_code`، لأن فشل الأمر ليس فشل الخادم.
+- `GET /api/audit?limit=50` يقرأ السجل.
+- `POST /api/chat` مع `consensus: true` يبني السلسلة من المزوّد المهيّأ أولًا ثم كل مزوّد مهيّأ آخر، ويعيد `consensus.providers` و`consensus.disputed`.
+
+السلسلة تعتمد على مفاتيح المزوّدين الموجودة في البيئة. مزوّد بلا مفتاح لا يُسأل ولا يُحتسب.

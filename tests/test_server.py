@@ -281,6 +281,72 @@ class AgentSurfaceTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
 
+class ExecSurfaceTests(unittest.TestCase):
+    def setUp(self):
+        self.harness = ServerHarness()
+
+    def tearDown(self):
+        self.harness.close()
+
+    def test_exec_requires_token(self):
+        status, _, _ = self.harness.request(
+            "POST", "/api/agent/exec", {"command": "echo hi"}, auth=False
+        )
+        self.assertEqual(status, 401)
+
+    def test_exec_runs_a_local_command(self):
+        status, raw, _ = self.harness.request(
+            "POST", "/api/agent/exec", {"command": "echo hi"}
+        )
+        self.assertEqual(status, 200, raw)
+        payload = json.loads(raw)
+        self.assertEqual(payload["exit_code"], 0)
+        self.assertEqual(payload["stdout"].strip(), "hi")
+
+    def test_exec_refuses_destructive_shape_in_guarded_mode(self):
+        status, raw, _ = self.harness.request(
+            "POST", "/api/agent/exec", {"command": "rm -rf /"}
+        )
+        self.assertEqual(status, 403, raw)
+        self.assertTrue(json.loads(raw)["blocked"])
+
+    def test_exec_dry_run_does_not_run(self):
+        status, raw, _ = self.harness.request(
+            "POST", "/api/agent/exec", {"command": "echo hi", "dry_run": True}
+        )
+        self.assertEqual(status, 200, raw)
+        payload = json.loads(raw)
+        self.assertTrue(payload["dry_run"])
+        self.assertFalse(payload["blocked"])
+        self.assertNotIn("stdout", payload)
+
+    def test_exec_rejects_bad_timeout(self):
+        status, _, _ = self.harness.request(
+            "POST", "/api/agent/exec", {"command": "echo hi", "timeout": 500}
+        )
+        self.assertEqual(status, 400)
+
+    def test_audit_endpoint_lists_decisions(self):
+        self.harness.request("POST", "/api/agent/exec", {"command": "rm -rf /"})
+        status, raw, _ = self.harness.request("GET", "/api/audit")
+        self.assertEqual(status, 200, raw)
+        entries = json.loads(raw)["entries"]
+        self.assertTrue(entries)
+        self.assertEqual(entries[0]["decision"], "block")
+
+    def test_chat_consensus_returns_provider_list(self):
+        conversation = self.harness.new_conversation()
+        status, raw, _ = self.harness.request(
+            "POST",
+            "/api/chat",
+            {"conversation_id": conversation, "message": "مرحبا", "consensus": True},
+        )
+        self.assertEqual(status, 200, raw)
+        payload = json.loads(raw)
+        self.assertIn("consensus", payload)
+        self.assertEqual(payload["consensus"]["providers"], ["openai"])
+
+
 class RateLimitTests(unittest.TestCase):
     def setUp(self):
         self.harness = ServerHarness(rate_limit=2)
